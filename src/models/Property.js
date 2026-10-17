@@ -34,6 +34,13 @@ const propertySchema = new mongoose.Schema(
         'bureau',
         'commerce',
         'autre',
+
+        // Nouveaux types de biens.
+        'realisation_en_cours',
+        'projet_en_cours',
+        'immeuble',
+        'studio',
+        'mini_studio',
       ],
       required: true,
     },
