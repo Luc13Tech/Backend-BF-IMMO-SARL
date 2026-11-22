@@ -42,4 +42,44 @@ async function deleteFromCloudinary(publicId) {
   }
 }
 
-module.exports = { cloudinary, uploadBufferToCloudinary, deleteFromCloudinary };
+/**
+ * Supprime une vidéo Cloudinary (resource_type "video").
+ */
+async function deleteVideoFromCloudinary(publicId) {
+  if (!publicId || !String(publicId).startsWith('bfimmo/')) return;
+  try {
+    await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
+  } catch (err) {
+    console.error('[Cloudinary] Échec de suppression vidéo :', err.message);
+  }
+}
+
+/**
+ * Signature pour un téléversement DIRECT navigateur → Cloudinary.
+ * Les vidéos (souvent 20 à 100 Mo) ne passent pas par le serveur Render :
+ * seule cette signature, valable quelques minutes et limitée au dossier
+ * bfimmo/videos, est délivrée aux administrateurs connectés.
+ */
+function createVideoUploadSignature() {
+  const timestamp = Math.round(Date.now() / 1000);
+  const folder = 'bfimmo/videos';
+  const signature = cloudinary.utils.api_sign_request(
+    { timestamp, folder },
+    process.env.CLOUDINARY_API_SECRET
+  );
+  return {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+    apiKey: process.env.CLOUDINARY_API_KEY,
+    timestamp,
+    folder,
+    signature,
+  };
+}
+
+module.exports = {
+  cloudinary,
+  uploadBufferToCloudinary,
+  deleteFromCloudinary,
+  deleteVideoFromCloudinary,
+  createVideoUploadSignature,
+};

@@ -28,12 +28,13 @@ router.get('/sitemap.xml', async (req, res, next) => {
   try {
     const [services, properties] = await Promise.all([
       Service.find({ active: true }).select('slug updatedAt'),
-      Property.find({ active: true }).select('slug _id updatedAt'),
+      Property.find({ active: true }).select('slug _id updatedAt videos'),
     ]);
 
     const entries = [
       urlEntry({ loc: `${SITE_URL}/`, changefreq: 'daily', priority: '1.0' }),
       urlEntry({ loc: `${SITE_URL}/biens`, changefreq: 'daily', priority: '0.9' }),
+      urlEntry({ loc: `${SITE_URL}/galerie-video`, changefreq: 'daily', priority: '0.8' }),
       urlEntry({ loc: `${SITE_URL}/a-propos`, changefreq: 'monthly', priority: '0.5' }),
       urlEntry({ loc: `${SITE_URL}/contact`, changefreq: 'monthly', priority: '0.6' }),
       ...services.map((s) =>
@@ -42,6 +43,12 @@ router.get('/sitemap.xml', async (req, res, next) => {
       ...properties.map((p) =>
         urlEntry({ loc: `${SITE_URL}/biens/${p.slug || p._id}`, lastmod: p.updatedAt, changefreq: 'weekly', priority: '0.8' })
       ),
+      // Une page vidéo par bien qui a au moins une vidéo (Galerie Vidéo)
+      ...properties
+        .filter((p) => p.videos && p.videos.length > 0)
+        .map((p) =>
+          urlEntry({ loc: `${SITE_URL}/galerie-video/${p.slug || p._id}`, lastmod: p.updatedAt, changefreq: 'weekly', priority: '0.7' })
+        ),
     ];
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>

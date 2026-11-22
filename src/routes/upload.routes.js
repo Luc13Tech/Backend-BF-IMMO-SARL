@@ -4,6 +4,8 @@ const { requireAuth } = require('../middleware/auth');
 const {
   uploadBufferToCloudinary,
   deleteFromCloudinary,
+  deleteVideoFromCloudinary,
+  createVideoUploadSignature,
 } = require('../config/cloudinary');
 const { rateLimit } = require('../middleware/security');
 
@@ -198,6 +200,58 @@ router.post(
         success: true,
         data: results,
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// POST /api/upload/video-signature
+// Délivre une signature pour téléverser une vidéo directement vers Cloudinary
+// (la vidéo ne transite jamais par le serveur Render).
+router.post(
+  '/video-signature',
+  requireAuth,
+  uploadRateLimit,
+  (req, res, next) => {
+    try {
+      if (
+        !process.env.CLOUDINARY_CLOUD_NAME ||
+        !process.env.CLOUDINARY_API_KEY ||
+        !process.env.CLOUDINARY_API_SECRET
+      ) {
+        return res.status(500).json({
+          success: false,
+          message: 'Cloudinary n\'est pas configuré sur le serveur.',
+        });
+      }
+      res.json({ success: true, data: createVideoUploadSignature() });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// DELETE /api/upload/video/:publicId
+// Supprime une vidéo téléversée puis abandonnée avant l'enregistrement du bien.
+router.delete(
+  '/video/:publicId',
+  requireAuth,
+  uploadRateLimit,
+  async (req, res, next) => {
+    try {
+      const publicId = decodeURIComponent(req.params.publicId);
+
+      if (!publicId.startsWith('bfimmo/')) {
+        return res.status(403).json({
+          success: false,
+          message: 'Ressource Cloudinary non autorisée.',
+        });
+      }
+
+      await deleteVideoFromCloudinary(publicId);
+
+      res.json({ success: true, message: 'Vidéo supprimée.' });
     } catch (err) {
       next(err);
     }

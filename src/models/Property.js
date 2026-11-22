@@ -8,6 +8,23 @@ const imageSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// Vidéo d'un bien : fichier Cloudinary, ou lien YouTube / Facebook / TikTok / .mp4.
+// Chaque vidéo garde son propre _id : c'est lui qui sert au lien partageable
+// d'une vidéo précise (/galerie-video/mon-bien?v=<_id>).
+const videoSchema = new mongoose.Schema({
+  title: { type: String, default: '', trim: true, maxlength: 120 },
+  source: {
+    type: String,
+    enum: ['cloudinary', 'youtube', 'facebook', 'tiktok', 'external'],
+    default: 'cloudinary',
+  },
+  url: { type: String, required: true },
+  embedUrl: { type: String, default: '' },
+  publicId: { type: String, default: '' },
+  thumbnail: { type: String, default: '' },
+  duration: { type: Number, default: 0 },
+});
+
 const propertySchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true },
@@ -115,6 +132,10 @@ const propertySchema = new mongoose.Schema(
     },
 
     images: [imageSchema],
+
+    // Vidéos du bien (facultatif). Un bien peut n'avoir que des photos,
+    // que des vidéos, ou les deux.
+    videos: [videoSchema],
 
     featured: {
       type: Boolean,
