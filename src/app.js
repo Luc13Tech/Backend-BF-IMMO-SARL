@@ -59,7 +59,8 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/ai-assistant', aiFaqRoutes);
 app.use('/api/seed-init', seedRoutes);
 app.use('/api/admin-audit', adminAuditRoutes);
-app.use('/api/analytics', analyticsRoutes);
+app.use('/api/visits', analyticsRoutes);
+app.use('/api/analytics', analyticsRoutes); // ancien chemin, conservé pour les pages déjà ouvertes
 
 app.use(notFound);
 app.use(errorHandler);

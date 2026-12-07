@@ -14,8 +14,9 @@ const router = express.Router();
 // Collecte (publique) — n'écrit que dans la collection "visits"
 // ---------------------------------------------------------------------------
 
+// Robots connus uniquement (évite d'écarter par erreur de vrais téléphones dont le nom contient « bot »)
 const BOT_RE =
-  /bot|crawl|spider|slurp|preview|headless|lighthouse|pingdom|uptime|monitor|facebookexternalhit|whatsapp\/|python-requests|curl\/|wget/i;
+  /googlebot|bingbot|yandexbot|baiduspider|duckduckbot|applebot|ahrefsbot|semrushbot|mj12bot|petalbot|slurp|crawler|spider|headlesschrome|lighthouse|pingdom|uptimerobot|facebookexternalhit|whatsapp\/|python-requests|curl\/|wget\//i;
 
 const VISITOR_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -61,8 +62,9 @@ function detectSource(utm, referrer) {
   return text ? text : 'Direct';
 }
 
-// POST /api/analytics/hit  → 204, ne bloque jamais le site
-router.post('/hit', HIT_LIMIT, async (req, res) => {
+// POST /api/visits  (ou /api/visits/hit)  → 204, ne bloque jamais le site
+// Chemin volontairement neutre : certains bloqueurs de publicités filtrent les adresses contenant « analytics ».
+async function recordHit(req, res) {
   try {
     const { visitorId, sessionId, path, ref, utm, entry } = req.body || {};
     const ua = req.headers['user-agent'] || '';
@@ -91,7 +93,10 @@ router.post('/hit', HIT_LIMIT, async (req, res) => {
     console.error('[Analytics] Enregistrement ignoré :', err.message);
   }
   return res.status(204).end();
-});
+}
+
+router.post('/', HIT_LIMIT, recordHit);
+router.post('/hit', HIT_LIMIT, recordHit);
 
 // ---------------------------------------------------------------------------
 // Statistiques (administrateurs authentifiés) — lecture seule
