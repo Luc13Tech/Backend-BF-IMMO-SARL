@@ -104,9 +104,11 @@ function startOfDayUTC(date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
 
-async function uniqueVisitors(since) {
+async function uniqueVisitors(since, until) {
+  const range = { $gte: since };
+  if (until) range.$lt = until;
   const rows = await Visit.aggregate([
-    { $match: { createdAt: { $gte: since } } },
+    { $match: { createdAt: range } },
     { $group: { _id: '$visitorId' } },
     { $count: 'n' },
   ]);
@@ -150,6 +152,122 @@ async function topForPrefix(prefix, since, limit) {
     const p = found.find((f) => f.slug === key || String(f._id) === key);
     return { path: r._id, title: p?.title || key, views: r.views, visitors: r.visitors };
   });
+}
+
+const LISTING_CANON = {
+  Vente: 'vente',
+  Location: 'location',
+  Nuitée: 'location_nuitee',
+  'Location nuitée': 'location_nuitee',
+  'Location journalière': 'location_journaliere',
+};
+
+function mergeCounts(rows, canon = (x) => x) {
+  const map = new Map();
+  rows.forEach((r) => {
+    const key = canon(r._id) || 'autre';
+    map.set(key, (map.get(key) || 0) + r.count);
+  });
+  return [...map.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+}
+
+// Compléments du tableau de bord : tendances, heures, entonnoir, catalogue, activité récente (lecture seule)
+async function buildExtras({ now, today, since, days, visitorsPeriod }) {
+  const prevSince = new Date(since.getTime() - days * DAY);
+  const hourStart = new Date(Math.floor(now.getTime() / 3600000) * 3600000 - 23 * 3600000);
+  const match = { createdAt: { $gte: since } };
+
+  const [
+    prevVisitors,
+    prevPageViews,
+    prevUsers,
+    prevLeads,
+    hourlyRows,
+    heatRows,
+    viewedProperty,
+    leadsDailyRows,
+    leadStatusRows,
+    listingRows,
+    typeRows,
+    statusRows,
+    recentLeads,
+    recentUsers,
+  ] = await Promise.all([
+    uniqueVisitors(prevSince, since),
+    Visit.countDocuments({ createdAt: { $gte: prevSince, $lt: since } }),
+    User.countDocuments({ createdAt: { $gte: prevSince, $lt: since } }),
+    Lead.countDocuments({ createdAt: { $gte: prevSince, $lt: since } }),
+    Visit.aggregate([
+      { $match: { createdAt: { $gte: hourStart } } },
+      {
+        $group: {
+          _id: { h: { $dateToString: { format: '%Y-%m-%dT%H', date: '$createdAt', timezone: 'UTC' } }, v: '$visitorId' },
+          pv: { $sum: 1 },
+        },
+      },
+      { $group: { _id: '$_id.h', visitors: { $sum: 1 }, pageViews: { $sum: '$pv' } } },
+    ]),
+    Visit.aggregate([
+      { $match: match },
+      { $group: { _id: { d: { $dayOfWeek: '$createdAt' }, h: { $hour: '$createdAt' } }, count: { $sum: 1 } } },
+    ]),
+    Visit.aggregate([
+      { $match: { ...match, path: { $regex: '^/biens/[^/]+$' } } },
+      { $group: { _id: '$visitorId' } },
+      { $count: 'n' },
+    ]).then((r) => r[0]?.n || 0),
+    Lead.aggregate([
+      { $match: match },
+      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } }, leads: { $sum: 1 } } },
+    ]),
+    Lead.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+    Property.aggregate([{ $match: { active: true } }, { $group: { _id: '$listingType', count: { $sum: 1 } } }]),
+    Property.aggregate([{ $match: { active: true } }, { $group: { _id: '$type', count: { $sum: 1 } } }]),
+    Property.aggregate([{ $match: { active: true } }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+    Lead.find({}).sort({ createdAt: -1 }).limit(6).select('fullName service status createdAt').lean(),
+    User.find({}).sort({ createdAt: -1 }).limit(5).select('fullName createdAt').lean(),
+  ]);
+
+  const hourMap = new Map(hourlyRows.map((r) => [r._id, r]));
+  const hourly = [];
+  for (let i = 0; i < 24; i += 1) {
+    const t = new Date(hourStart.getTime() + i * 3600000);
+    const row = hourMap.get(t.toISOString().slice(0, 13)) || {};
+    hourly.push({ t: t.toISOString(), visitors: row.visitors || 0, pageViews: row.pageViews || 0 });
+  }
+
+  // Matrice jour (lundi → dimanche) × heure (0 → 23)
+  const heatmap = Array.from({ length: 7 }, () => Array(24).fill(0));
+  heatRows.forEach((r) => {
+    const day = (r._id.d + 5) % 7; // $dayOfWeek : 1 = dimanche
+    heatmap[day][r._id.h] += r.count;
+  });
+
+  const leadMap = new Map(leadsDailyRows.map((r) => [r._id, r]));
+
+  return {
+    previous: { visitors: prevVisitors, pageViews: prevPageViews, users: prevUsers, leads: prevLeads },
+    hourly,
+    heatmap,
+    funnel: { visitors: visitorsPeriod, viewedProperty, leads: await Lead.countDocuments(match) },
+    leadsDaily: fillDays(days, today, leadMap, ['leads']),
+    leadsByStatus: leadStatusRows.map((r) => ({ label: r._id, count: r.count })),
+    catalog: {
+      byListing: mergeCounts(listingRows, (k) => LISTING_CANON[k] || k),
+      byType: mergeCounts(typeRows),
+      byStatus: mergeCounts(statusRows),
+    },
+    recent: {
+      leads: recentLeads.map((l) => ({
+        _id: l._id,
+        fullName: l.fullName,
+        service: l.service,
+        status: l.status,
+        createdAt: l.createdAt,
+      })),
+      users: recentUsers.map((u) => ({ _id: u._id, fullName: u.fullName, createdAt: u.createdAt })),
+    },
+  };
 }
 
 // GET /api/analytics/admin/overview?days=30
@@ -247,6 +365,8 @@ router.get('/admin/overview', requireAuth, async (req, res, next) => {
       Service.countDocuments({ active: true }),
     ]);
 
+    const extras = await buildExtras({ now, today, since, days, visitorsPeriod });
+
     const dailyMap = new Map(dailyRows.map((r) => [r._id, r]));
     const userMap = new Map(userDailyRows.map((r) => [r._id, r]));
 
@@ -255,6 +375,7 @@ router.get('/admin/overview', requireAuth, async (req, res, next) => {
       data: {
         days,
         generatedAt: now.toISOString(),
+        ...extras,
         visitors: {
           online,
           today: visitorsToday,
