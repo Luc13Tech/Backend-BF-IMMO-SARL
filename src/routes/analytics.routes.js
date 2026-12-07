@@ -197,6 +197,8 @@ async function buildExtras({ now, today, since, days, visitorsPeriod }) {
     statusRows,
     recentLeads,
     recentUsers,
+    newVisitors,
+    returningVisitors,
   ] = await Promise.all([
     uniqueVisitors(prevSince, since),
     Visit.countDocuments({ createdAt: { $gte: prevSince, $lt: since } }),
@@ -231,6 +233,24 @@ async function buildExtras({ now, today, since, days, visitorsPeriod }) {
     Property.aggregate([{ $match: { active: true } }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
     Lead.find({}).sort({ createdAt: -1 }).limit(6).select('fullName service status createdAt').lean(),
     User.find({}).sort({ createdAt: -1 }).limit(5).select('fullName createdAt').lean(),
+    // Nouveaux visiteurs : leur toute première visite date de la période
+    Visit.aggregate([
+      { $group: { _id: '$visitorId', first: { $min: '$createdAt' } } },
+      { $match: { first: { $gte: since } } },
+      { $count: 'n' },
+    ]).then((r) => r[0]?.n || 0),
+    // Visiteurs revenus : venus au moins 2 jours différents sur la période
+    Visit.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: { v: '$visitorId', d: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } } },
+        },
+      },
+      { $group: { _id: '$_id.v', days: { $sum: 1 } } },
+      { $match: { days: { $gte: 2 } } },
+      { $count: 'n' },
+    ]).then((r) => r[0]?.n || 0),
   ]);
 
   const hourMap = new Map(hourlyRows.map((r) => [r._id, r]));
@@ -251,6 +271,7 @@ async function buildExtras({ now, today, since, days, visitorsPeriod }) {
   const leadMap = new Map(leadsDailyRows.map((r) => [r._id, r]));
 
   return {
+    visitorKinds: { new: newVisitors, returning: returningVisitors },
     previous: { visitors: prevVisitors, pageViews: prevPageViews, users: prevUsers, leads: prevLeads },
     hourly,
     heatmap,
