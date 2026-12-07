@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const { requireUserAuth } = require('../middleware/userAuth');
+const { requireAuth } = require('../middleware/auth');
 const { rateLimit } = require('../middleware/security');
 
 const router = express.Router();
@@ -226,6 +227,33 @@ router.put('/favorites/:propertyId', requireUserAuth, async (req, res, next) => 
       success: true,
       added,
       favorites: user.favorites,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ===== ADMIN (lecture seule) =====
+
+// GET /api/users/admin/all → liste des utilisateurs inscrits (sans mot de passe)
+router.get('/admin/all', requireAuth, async (req, res, next) => {
+  try {
+    const users = await User.find({})
+      .select('fullName email phone active favorites createdAt')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.json({
+      success: true,
+      data: users.map((u) => ({
+        _id: u._id,
+        fullName: u.fullName,
+        email: u.email,
+        phone: u.phone || '',
+        active: u.active !== false,
+        favoritesCount: Array.isArray(u.favorites) ? u.favorites.length : 0,
+        createdAt: u.createdAt,
+      })),
     });
   } catch (err) {
     next(err);

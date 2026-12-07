@@ -12,6 +12,7 @@ const aiFaqRoutes = require('./routes/aiFaq.routes');
 const seedRoutes = require('./routes/seed.routes');
 const adminAuditRoutes = require('./routes/adminAudit.routes');
 const sitemapRoutes = require('./routes/sitemap.routes');
+const analyticsRoutes = require('./routes/analytics.routes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
@@ -58,6 +59,7 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/ai-assistant', aiFaqRoutes);
 app.use('/api/seed-init', seedRoutes);
 app.use('/api/admin-audit', adminAuditRoutes);
+app.use('/api/analytics', analyticsRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
