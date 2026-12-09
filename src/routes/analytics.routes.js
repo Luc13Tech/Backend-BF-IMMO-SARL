@@ -297,10 +297,17 @@ async function buildExtras({ now, today, since, days, visitorsPeriod }) {
 }
 
 // GET /api/analytics/admin/overview?days=30
+// Mémoire de 30 s : plusieurs ouvertures rapprochées de la page ne refont pas tous les calculs.
+const OVERVIEW_CACHE = new Map();
+const OVERVIEW_TTL = 30 * 1000;
+
 router.get('/admin/overview', requireAuth, async (req, res, next) => {
   try {
     const asked = Number(req.query.days);
     const days = ALLOWED_DAYS.includes(asked) ? asked : 30;
+
+    const hit = OVERVIEW_CACHE.get(days);
+    if (hit && Date.now() - hit.at < OVERVIEW_TTL) return res.json(hit.body);
 
     const now = new Date();
     const today = startOfDayUTC(now);
@@ -396,7 +403,7 @@ router.get('/admin/overview', requireAuth, async (req, res, next) => {
     const dailyMap = new Map(dailyRows.map((r) => [r._id, r]));
     const userMap = new Map(userDailyRows.map((r) => [r._id, r]));
 
-    res.json({
+    const body = {
       success: true,
       data: {
         days,
@@ -434,7 +441,9 @@ router.get('/admin/overview', requireAuth, async (req, res, next) => {
           services: servicesActive,
         },
       },
-    });
+    };
+    OVERVIEW_CACHE.set(days, { at: Date.now(), body });
+    res.json(body);
   } catch (err) {
     next(err);
   }
